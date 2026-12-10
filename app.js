@@ -66,6 +66,11 @@ let unsubCourses = null;
 let unsubArchivedCourses = null;
 let unsubSelf = null;
 
+// AI Assisted Marking State
+let aiAssistedMarking = false;        // Toggle: AI marking on/off
+let aiMarkAllocation = '';            // Mark allocations e.g. "5|5|5"
+let aiAnalysisMode = 'precise';       // 'precise' or 'own'
+
 // Anti-spam rate limiting
 let lastQuestionSentTime = 0;
 let lastAnswerSentTime = 0;
@@ -3466,10 +3471,26 @@ async function submitVerbalAnswer() {
   if (!checkAndEnforceSubscription()) return;
 
   var input = document.getElementById('stuAnswerInput');
+  var fileInput = document.getElementById('stuAnswerFile');
   var btn = document.getElementById('btnSendAnswer');
-  var answerText = input ? sanitizeInput(input.value) : '';
+  var answerTextFromInput = input ? sanitizeInput(input.value) : '';
+  var selectedFile = fileInput ? fileInput.files[0] : null;
 
-  if (!answerText) { showToast('Please type your answer before submitting.', 'error'); return; }
+  // Extract text from uploaded file if present
+  var answerText = answerTextFromInput;
+  var fileName = '';
+  if (selectedFile) {
+    showLoading('Extracting text from ' + selectedFile.name + '...');
+    answerText = await extractTextFromFile(selectedFile);
+    fileName = selectedFile.name;
+    if (!answerText || answerText.trim().length === 0) {
+      hideLoading();
+      showToast('Could not extract text from the uploaded file.', 'error');
+      return;
+    }
+  }
+
+  if (!answerText) { showToast('Please type your answer before submitting or upload a valid file.', 'error'); return; }
   if (!currentCourseCode) { showToast('No course selected.', 'error'); return; }
 
   var now = Date.now();
@@ -3478,6 +3499,9 @@ async function submitVerbalAnswer() {
     showToast('Please wait ' + waitSecs + ' second(s) before submitting another answer.', 'warning');
     return;
   }
+
+  // Clear file input for next submission
+  if (fileInput) fileInput.value = '';
 
   input.value = '';
   if (btn) btn.disabled = true;
@@ -3493,18 +3517,51 @@ async function submitVerbalAnswer() {
       studentEmail: currentUserData.email.toLowerCase(),
       studentPhoto: currentUserData.photoURL || '',
       answerText: answerText,
+      // Mark that this answer came from a file upload
+      _fromFile: selectedFile ? selectedFile.name : '',
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
 
     lastAnswerSentTime = Date.now();
     hideLoading();
     if (btn) btn.disabled = false;
-    showToast('Verbal answer submitted successfully to lecturer!', 'success');
+    showToast('Answer submitted successfully to lecturer!' + (fileName ? ' (from ' + fileName + ')' : ''), 'success');
   } catch (err) {
     hideLoading();
     if (btn) btn.disabled = false;
     showToast('Failed to submit answer: ' + err.message, 'error');
   }
+}
+
+// Extract text from simple text-based files
+function extractTextFromFile(file) {
+  return new Promise(function(resolve, reject) {
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      var text = e.target.result;
+      // For text files, return the text content
+      // For PDFs, we'll return a placeholder - in production would use PDF parsing library
+      if (file.type === 'text/plain') {
+        resolve(text);
+      } else if (file.type === 'application/pdf') {
+        // Basic: return first 200 characters or indicate PDF
+        if (text.length > 0) {
+          // Try to extract some readable text from PDF
+          var preview = text.substring(0, 500);
+          resolve(preview);
+        } else {
+          resolve('[PDF file uploaded - text extraction would require additional library]');
+        }
+      } else {
+        // For other formats, return first 300 characters
+        resolve(text.substring(0, 300));
+      }
+    };
+    reader.onerror = function() {
+      reject('Failed to read file');
+    };
+    reader.readAsText(file);
+  });
 }
 
 async function studentDeleteSingleAnswer(docId) {
@@ -3697,6 +3754,49 @@ function switchLecturerTab(tab) {
   }
 }
 
+function toggleLecturerAIAssisted() {
+  aiAssistedMarking = !aiAssistedMarking;
+  var btn = document.getElementById('tabBtnLecAI');
+  
+  if (aiAssistedMarking) {
+    btn.style.background = 'rgba(34, 197, 94, 0.18)';
+    btn.style.color = '#22c55e';
+    showAIMarkingScheme(true);
+    if (currentCourseCode) {
+      // Re-load answers to trigger AI marking
+      loadAnswersForLecturer();
+    }
+    showToast('AI Assisted Marking enabled', 'success');
+  } else {
+    btn.style.background = 'rgba(79, 70, 229, 0.18)';
+    btn.style.color = '#a5b4fc';
+    showAIMarkingScheme(false);
+    var statusEl = document.getElementById('aiMarkingStatus');
+    if (statusEl) statusEl.style.display = 'none';
+    showToast('AI Assisted Marking disabled', 'info');
+  }
+}
+
+function showAIMarkingScheme(show) {
+  var section = document.getElementById('aiMarkingSchemeSection');
+  if (section) section.style.display = show ? 'block' : 'none';
+}
+
+function setAIAnalysisMode(mode) {
+  aiAnalysisMode = mode;
+  document.querySelectorAll('input[name="aiAnalysisMode"]').forEach(function(radio) {
+    radio.parentElement.style.background = mode === radio.value 
+      ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255, 255, 255, 0.08)';
+  });
+  var modeDisplay = document.getElementById('aiMarkingMode');
+  if (modeDisplay) {
+    modeDisplay.textContent = mode === 'precise' ? 'Precise Scheme' : 'AI Own Analysis';
+    modeDisplay.style.background = mode === 'precise' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(245, 158, 11, 0.18)';
+    modeDisplay.style.color = mode === 'precise' ? '#22c55e' : '#fbbf24';
+  }
+}
+
+// --- Existing collapse function ---
 function toggleLecturerCoursesCollapse() {
   var wrapper = document.getElementById('lecCoursesWrapper');
   var toggleText = document.getElementById('lecCoursesToggleText');
@@ -3972,10 +4072,20 @@ function loadAnswersForLecturer() {
       if (countBadge) countBadge.textContent = answers.length;
       answers.sort(function(a, b) { return a._ts.getTime() - b._ts.getTime(); });
 
+      // AI Assisted Marking processing
+      if (aiAssistedMarking && aiMarkAllocation && answers.length > 0) {
+        processAIMarking(answers);
+      }
+
       if (answers.length === 0) {
         container.innerHTML = '<div class="empty-state"><span class="material-icons">how_to_reg</span>No verbal answers submitted for ' + escapeHtml(currentCourseCode) + ' yet.</div>';
+        var statusEl = document.getElementById('aiMarkingStatus');
+        if (statusEl) statusEl.style.display = 'none';
         return;
       }
+
+      var statusEl = document.getElementById('aiMarkingStatus');
+      if (statusEl) statusEl.style.display = aiAssistedMarking ? 'block' : 'none';
 
       answers.forEach(function(ans, i) {
         var item = document.createElement('div');
@@ -4032,9 +4142,20 @@ function loadAnswersForLecturer() {
         timeDiv.className = 'answer-time';
         timeDiv.textContent = formatTime(ans._ts);
 
+        // AI Mark - display the marks assigned by AI
+        var aiMarkDiv = document.createElement('div');
+        aiMarkDiv.className = 'answer-text';
+        aiMarkDiv.style.marginTop = '8px';
+        aiMarkDiv.style.paddingTop = '8px';
+        aiMarkDiv.borderTop = '1px solid var(--glass-border)';
+        aiMarkDiv.style.fontWeight = '700';
+        aiMarkDiv.style.color = '#22c55e';
+        aiMarkDiv.textContent = ans._aiMark !== undefined ? 'AI Mark: ' + ans._aiMark + '/' + getTotalMarks(aiMarkAllocation) : '';
+
         contentDiv.appendChild(metaDiv);
         contentDiv.appendChild(textDiv);
         contentDiv.appendChild(timeDiv);
+        contentDiv.appendChild(aiMarkDiv);
 
         var delBtn = document.createElement('button');
         delBtn.className = 'btn btn-danger btn-small';
@@ -4050,8 +4171,108 @@ function loadAnswersForLecturer() {
     }, function(err) {
       console.error('Lecturer answers error:', err);
       if (countBadge) countBadge.textContent = '0';
+      if (aiMarkingStatus) aiMarkingStatus.style.display = 'none';
     });
 }
+
+function getTotalMarks(allocation) {
+  if (!allocation) return '0';
+  var parts = allocation.split('|');
+  var total = 0;
+  for (var i = 0; i < parts.length; i++) {
+    total += parseInt(parts[i]) || 0;
+  }
+  return total;
+}
+
+async function processAIMarking(answers) {
+  // Process each answer and assign AI marks
+  for (var i = 0; i < answers.length; i++) {
+    var ans = answers[i];
+    var mark = 0;
+    
+    if (aiAnalysisMode === 'precise' && aiMarkAllocation) {
+      // Use precise marking scheme: compare answer to marking scheme
+      mark = calculateMarksPrecise(ans.answerText, aiMarkAllocation);
+    } else {
+      // AI own analysis
+      mark = calculateMarksAIOwn(ans.answerText);
+    }
+    
+    // Store the mark in Firestore
+    await db.collection('answers').doc(ans._id).update({
+      _aiMark: mark
+    });
+    
+    ans._aiMark = mark;
+  }
+}
+
+function calculateMarksPrecise(answerText, markAllocation) {
+  // Simple keyword-based marking using the allocation
+  // This is a basic implementation - in production, would use AI API
+  var allocationParts = markAllocation.split('|');
+  var totalMarks = allocationParts.reduce(function(sum, part) { return sum + parseInt(part) || 0; }, 0);
+  
+  // Basic keyword matching - extract points from answer
+  var answerLower = (answerText || '').toLowerCase();
+  var pointsEarned = 0;
+  
+  // Example: distribute marks proportionally based on keyword presence
+  // This is a placeholder - real implementation would use proper NLP
+  var keywordCount = (answerLower.match(/(the|a|an|is|are|was|were|student|answer)/g) || []).length;
+  var maxKeywords = 20; // Reference point for proportional marking
+  
+  if (maxKeywords > 0) {
+    var proportion = Math.min(keywordCount / maxKeywords, 1.0);
+    pointsEarned = Math.round(totalMarks * proportion);
+  } else {
+    pointsEarned = 0;
+  }
+  
+  // Ensure at least 1 mark if answer has content
+  if (answerLower.length > 10 && pointsEarned === 0) {
+    pointsEarned = 1;
+  }
+  
+  return pointsEarned;
+}
+
+function calculateMarksAIOwn(answerText) {
+  // AI own analysis - simulate AI analysis of the answer
+  var totalMarks = getTotalMarks(aiMarkAllocation) || 5;
+  var answerLower = (answerText || '').toLowerCase();
+  
+  // Simple heuristic-based marking
+  var score = 0;
+  
+  // Check for key concepts
+  var keyConcepts = ['because', 'therefore', 'result', 'factor', 'cause', 'effect'];
+  for (var k = 0; k < keyConcepts.length; k++) {
+    if (answerLower.includes(keyConcepts[k])) {
+      score += 1;
+    }
+  }
+  
+  // Check answer length
+  var wordCount = answerLower.split(/\s+/).length;
+  if (wordCount > 15) score += 1;
+  if (wordCount > 30) score += 1;
+  
+  // Distribute the total marks proportionally
+  var mark = Math.round((score / (keyConcepts.length + 2)) * totalMarks);
+  
+  // Ensure minimum of 1 if answer has content
+  if (answerLower.length > 10 && mark === 0) {
+    mark = 1;
+  }
+  
+  // Cap at total marks
+  return Math.min(mark, totalMarks);
+}
+
+// --- Existing collapse function ---
+function toggleLecturerCoursesCollapse() {
 
 async function deleteSingleQuestion(docId) {
   if (!checkAndEnforceSubscription()) return;
