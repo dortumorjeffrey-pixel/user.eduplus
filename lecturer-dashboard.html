@@ -119,6 +119,40 @@
         <span class="material-icons" style="font-size:16px; vertical-align:middle; margin-right:4px;">how_to_reg</span>
         <span>Student Verbal Answers</span>
       </button>
+      <button class="tab-btn" id="tabBtnLecAI" onclick="toggleLecturerAIAssisted()" style="background: rgba(79, 70, 229, 0.18); color: #a5b4fc;">
+        <span class="material-icons" style="font-size:16px; vertical-align:middle; margin-right:4px;">auto_awesome</span>
+        <span>AI Marking</span>
+      </button>
+    </div>
+
+    <!-- AI Marking Scheme Section (visible when AI tab is active) -->
+    <div id="aiMarkingSchemeSection" style="display:none; margin: 16px 0; padding: 16px; background: rgba(79, 70, 229, 0.1); border: 1px solid rgba(79, 70, 229, 0.3); border-radius: 12px; margin-bottom: 20px;">
+      <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+        <span style="font-size: 13px; font-weight: 700; color: #cbd5e1;">Marking Scheme</span>
+        <span id="aiMarkingMode" style="font-size: 12px; padding: 4px 8px; background: rgba(34, 197, 94, 0.15); color: #22c55e; border-radius: 4px;">Precise Scheme</span>
+      </div>
+      <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px; line-height: 1.5;">
+        Allocate marks per question. Separate each question's marks with a pipe (|). Example: "5|5|5" for 3 questions worth 5 marks each, or "10|10" for 2 questions.
+      </p>
+      <div class="form-group" style="margin-bottom: 12px;">
+        <label for="aiMarkAllocation" style="font-size: 13px; font-weight: 600; color: #cbd5e1;">Mark Allocations (e.g., "5|5|5" or "10|10"</label>
+        <input type="text" id="aiMarkAllocation" class="form-control" placeholder="e.g. 5|5|5" style="text-transform: uppercase;" />
+      </div>
+      <div class="form-group" style="margin-bottom: 12px;">
+        <label style="font-size: 13px; font-weight: 600; color: #cbd5e1;">AI Analysis Mode</label>
+        <div style="display: flex; gap: 10px;">
+          <label class="btn btn-secondary btn-small" onclick="setAIAnalysisMode('precise')">
+            <input type="radio" name="aiAnalysisMode" value="precise" checked> Precise Scheme (AI compares to marking scheme)
+          </label>
+          <label class="btn btn-secondary btn-small" onclick="setAIAnalysisMode('own')">
+            <input type="radio" name="aiAnalysisMode" value="own"> AI Own Analysis (AI analyzes answers independently)
+          </label>
+        </div>
+      </div>
+      <p style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
+        When using Precise Scheme: AI compares student answers to the marking scheme you provided.
+        When using AI Own Analysis: AI performs its own analysis of student answers and assigns marks.
+      </p>
     </div>
 
     <!-- TAB 1: LECTURER ANONYMOUS QUESTIONS -->
@@ -141,6 +175,9 @@
           <span class="material-icons" style="font-size:15px;">delete_sweep</span>
           <span>Delete All Answers</span>
         </button>
+      </div>
+      <div style="margin-bottom: 12px; padding: 8px; background: rgba(79, 70, 229, 0.1); border: 1px solid rgba(79, 70, 229, 0.3); border-radius: 8px;">
+        <span id="aiMarkingStatus" style="font-size: 11px; color: var(--text-muted); display: none;">AI marking active - auto grading student answers...</span>
       </div>
       <div id="lecAnswerList"></div>
     </div>
