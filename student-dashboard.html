@@ -165,6 +165,15 @@
           <div class="form-group" style="margin-bottom:12px;">
             <textarea id="stuAnswerInput" class="form-control" rows="3" placeholder="Type your response to a verbal question asked in class... (Your name and Student ID will be visible to the lecturer)"></textarea>
           </div>
+          <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+            <span style="font-size:11.5px; color:var(--text-muted);">Or upload a document file:</span>
+            <input type="file" id="stuAnswerFile" accept=".txt,.pdf,.doc,.docx" style="display:none;" />
+            <button class="btn btn-secondary btn-small" style="padding: 6px 12px; font-size: 12px;" onclick="document.getElementById('stuAnswerFile').click()">
+              <span class="material-icons" style="font-size:14px;">upload</span>
+              Browse
+            </button>
+          </div>
+          <small style="font-size: 11px; color: var(--text-muted);">Supported: .txt, .pdf, .doc, .docx files</small>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <span style="font-size:11.5px; color:var(--text-muted);">Identified submission with your Student ID</span>
             <button class="btn btn-primary btn-small" id="btnSendAnswer" onclick="submitVerbalAnswer()">
